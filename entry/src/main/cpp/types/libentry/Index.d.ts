@@ -32,8 +32,10 @@ export const unmountFolder: () => void;
 export const reset: () => void;
 export const pause: () => void;
 export const resume: () => void;
-/** Injects a HarmonyOS key event: @ohos.multimodalInput.keyCode value + key-down flag; optional shift modifier state. */
+/** Injects a HarmonyOS key event: @ohos.multimodalInput.keyCode value + key-down flag; optional shift modifier state. A down for a scancode already held is dropped (host auto-repeat collapses; the engine's typematic is the only repeat source) and an up always passes. */
 export const injectKey: (keyCode: number, down: boolean, shift?: boolean) => void;
+/** Pushes a key-up for every key injected down and not yet released: the recovery path for keys stuck held in the guest by a lost platform key-up. */
+export const releaseAllKeys: () => void;
 /** action: 0=move, 1=button (1/2/3 down, +4 up), 2=wheel (relY = notches, positive = scroll down; x/y unused). x/y in frame pixel space; relX/relY deltas. */
 export const injectMouse: (action: number, button: number, x: number, y: number, relX: number, relY: number) => void;
 /** Returns the latest BGRA frame. The buffer is ONE reused native-owned ArrayBuffer (byteLength == width*height*4): consume it synchronously (writeBufferToPixelsSync-style) before the next getFrame() call and never retain it. */

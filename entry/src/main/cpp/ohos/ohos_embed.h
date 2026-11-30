@@ -60,8 +60,24 @@ void video_set_canvas_size(int width, int height);
 // `key_code` is a HarmonyOS @ohos.multimodalInput.keyCode value.
 // Modifier flags are also delivered as separate key events by the caller;
 // passing them here only annotates the synthesized SDL event.
+// A down for a scancode already held is dropped (host auto-repeat
+// collapses; the engine's typematic is the only repeat source) and a
+// up always passes, so one record of held scancodes backs the two
+// functions below.
 void input_inject_key(int key_code, bool key_down, bool shift, bool ctrl,
                       bool alt);
+
+// Releases every key injected down through input_inject_key by pushing
+// one synthetic key-up per held scancode onto the event queue. The
+// engine thread consumes them on its normal dispatch path, disarming
+// the typematic of a key stuck held by a lost platform key-up; breaks
+// for keys the guest does not hold are harmless there.
+void input_release_all();
+
+// Drops the held-scancode record without pushing events: the engine is
+// being restarted or stopped, and its fresh keyboard state must not be
+// shadowed by stale injection records.
+void input_clear_down_state();
 
 // Mouse actions: 0 = move (absolute + optional relative deltas),
 // 1 = button (button index 1=left 2=right 3=middle), 2 = wheel (delta_y).

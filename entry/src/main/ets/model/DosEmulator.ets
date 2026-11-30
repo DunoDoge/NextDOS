@@ -338,8 +338,22 @@ export class DosEmulator {
    * input_inject_key); modifier semantics come from real Shift/Ctrl/Alt
    * down/up events the caller wraps the key in. */
   injectKey(keyCode: number, down: boolean, shift: boolean = false): void {
+    // Before the running gate: the log must capture what the platform
+    // delivered even while the engine is down — it is the on-device
+    // instrument that tells a lost key-up from an auto-repeat flood.
+    hilog.debug(0x0000, TAG, 'injectKey code=%{public}d down=%{public}d',
+      keyCode, down ? 1 : 0);
     if (this.running) {
       testNapi.injectKey(keyCode, down, shift);
+    }
+  }
+
+  /** Releases every key whose down was injected and never released: a
+   * key-up lost in the platform's dispatch leaves the guest typematic
+   * re-pressing the key forever, and this is the recovery path. */
+  releaseAllKeys(): void {
+    if (this.running) {
+      testNapi.releaseAllKeys();
     }
   }
 

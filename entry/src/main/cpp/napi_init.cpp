@@ -16,6 +16,7 @@
  *   pause(): void                             // engine pause FSM (audio fade-out)
  *   resume(): void
  *   injectKey(keyCode: number, down: boolean): void
+ *   releaseAllKeys(): void                     // release every injected-down key
  *   injectMouse(action, button, x, y, relX, relY): void  // action 0=move 1=button 2=wheel (relY notches, + = down; x/y unused)
  *   getFrame(): FrameInfo                     // { seq, width, height, mode, buffer } BGRA
  *   getFrameSeq(): number                      // seq of the latest frame, no copy (idle-screen poll)
@@ -173,6 +174,9 @@ static napi_value Stop(napi_env env, napi_callback_info info)
 {
     (void)info;
     nextdos::host_stop();
+    // The joined engine is gone; its fresh keyboard on the next start
+    // must not be shadowed by stale down records.
+    nextdos::input_clear_down_state();
 
     napi_value result;
     napi_get_undefined(env, &result);
@@ -205,6 +209,10 @@ static napi_value UnmountFolder(napi_env env, napi_callback_info info)
 static napi_value Reset(napi_env env, napi_callback_info info)
 {
     (void)info;
+    // host_restart boots a fresh guest keyboard; drop the down records
+    // first or the first press after the reset would be deduplicated
+    // away as a repeat.
+    nextdos::input_clear_down_state();
     nextdos::host_restart();
 
     napi_value result;
@@ -253,6 +261,17 @@ static napi_value InjectKey(napi_env env, napi_callback_info info)
 
         nextdos::input_inject_key(keyCode, keyDown, keyShift, false, false);
     }
+
+    napi_value result;
+    napi_get_undefined(env, &result);
+    return result;
+}
+
+/* ---------- releaseAllKeys() ---------- */
+static napi_value ReleaseAllKeys(napi_env env, napi_callback_info info)
+{
+    (void)info;
+    nextdos::input_release_all();
 
     napi_value result;
     napi_get_undefined(env, &result);
@@ -430,6 +449,7 @@ static napi_value ModuleInit(napi_env env, napi_value exports)
         { "pause", nullptr, Pause, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "resume", nullptr, Resume, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "injectKey", nullptr, InjectKey, nullptr, nullptr, nullptr, napi_default, nullptr },
+        { "releaseAllKeys", nullptr, ReleaseAllKeys, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "injectMouse", nullptr, InjectMouse, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "getFrame", nullptr, GetFrame, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "getFrameSeq", nullptr, GetFrameSeq, nullptr, nullptr, nullptr, napi_default, nullptr },

@@ -10,6 +10,7 @@
 
 #include "SDL3/SDL.h"
 
+#include <array>
 #include <cstddef>
 #include <mutex>
 #include <optional>
@@ -142,6 +143,14 @@ MouseLayout g_mouse_layout = {};
 
 std::mutex g_mouse_mutex;
 
+// Scancodes currently pushed down to the guest. A down for a scancode
+// already held is host auto-repeat and is dropped: the engine's own
+// typematic is the single, DOS-correct repeat source, and collapsing
+// the flood is what keeps a lost platform key-up recoverable by one
+// clean re-press (its up passes and unlatches). JS-thread-only: every
+// access crosses the NAPI bridge on the same thread, so no locking.
+std::array<bool, SDL_SCANCODE_COUNT> g_down_scancodes = {};
+
 // Last position handed to the engine, in host canvas space. The gui layer
 // feeds it back as the screen params' absolute position so video-mode
 // switches do not teleport the cursor to the top-left corner.
@@ -159,7 +168,31 @@ void input_inject_key(int key_code, bool key_down, bool shift, bool ctrl,
 	if (!scancode) {
 		return;
 	}
+	if (key_down) {
+		if (g_down_scancodes[*scancode]) {
+			return;
+		}
+		g_down_scancodes[*scancode] = true;
+	} else {
+		g_down_scancodes[*scancode] = false;
+	}
 	push_key_event(*scancode, key_down, mods_for(shift, ctrl, alt));
+}
+
+void input_release_all()
+{
+	for (int i = 0; i < SDL_SCANCODE_COUNT; ++i) {
+		if (g_down_scancodes[i]) {
+			push_key_event(static_cast<SDL_Scancode>(i), false,
+			               mods_for(false, false, false));
+			g_down_scancodes[i] = false;
+		}
+	}
+}
+
+void input_clear_down_state()
+{
+	g_down_scancodes.fill(false);
 }
 
 void input_inject_mouse(int action, int button, float x, float y,
