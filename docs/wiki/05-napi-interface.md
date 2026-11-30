@@ -21,7 +21,7 @@ extern "C" __attribute__((constructor)) void RegisterEntryModule(void)
 }
 ```
 
-- `ModuleInit(env, exports)` 用 `napi_define_properties()` 一次性挂上 **15 个**导出函数。
+- `ModuleInit(env, exports)` 用 `napi_define_properties()` 一次性挂上 **16 个**导出函数。
 - ArkTS 侧通过 oh-package 依赖 `libentry.so`（[entry/oh-package.json5](../../entry/oh-package.json5)
   → `file:./src/main/cpp/types/libentry`）拿到类型声明与绑定。
 
@@ -34,13 +34,14 @@ extern "C" __attribute__((constructor)) void RegisterEntryModule(void)
 | `initResources` | `InitResources` | `resourceMgr` | `void` | `OH_ResourceManager_InitNativeResourceManager` → `nextdos::init_resource_manager`。**必须在 `start()` 前调用** |
 | `init` | `Init` | `configPath: string` | `void` | 仅做契约占位，不做实事（真正的活儿在 `start`） |
 | `start` | `Start` | `configPath: string` | `void` | `nextdos::host_start(path)` |
-| `stop` | `Stop` | — | `void` | `nextdos::host_stop()` |
+| `stop` | `Stop` | — | `void` | `nextdos::host_stop()`，随后 `input_clear_down_state()` 清空按下状态记录 |
 | `mountFolder` | `MountFolder` | `dir: string` | `number` | 恒定返回 `0`（挂载由 config 的 `[autoexec] mount c` 完成） |
 | `unmountFolder` | `UnmountFolder` | — | `void` | no-op |
-| `reset` | `Reset` | — | `void` | `nextdos::host_restart()`（stop + start 同 config） |
+| `reset` | `Reset` | — | `void` | `nextdos::host_restart()`（stop + start 同 config），重启前 `input_clear_down_state()` 清空按下状态记录 |
 | `pause` | `Pause` | — | `void` | `nextdos::host_pause()` |
 | `resume` | `Resume` | — | `void` | `nextdos::host_resume()` |
-| `injectKey` | `InjectKey` | `keyCode: number, down: boolean, shift?: boolean` | `void` | `nextdos::input_inject_key(keyCode, down, shift, false, false)` |
+| `injectKey` | `InjectKey` | `keyCode: number, down: boolean, shift?: boolean` | `void` | `nextdos::input_inject_key(keyCode, down, shift, false, false)`；down 态按 scancode 去重：已记录为按下的键再收 down 直接丢弃，up 恒放行并解除记录 |
+| `releaseAllKeys` | `ReleaseAllKeys` | — | `void` | `nextdos::input_release_all()`：对每个仍记录为按下的 scancode 补发一次 up 并清空记录 |
 | `injectMouse` | `InjectMouse` | `action, button, x, y, relX, relY`（6 参） | `void` | `nextdos::input_inject_mouse(...)`；`action` 0=移动 1=按键 2=滚轮 |
 | `getFrame` | `GetFrame` | — | `FrameInfo` | `video_get_frame_info` 探帧尺寸 → 取复用 `ArrayBuffer` → `video_get_frame` 拷入 |
 | `getFrameSeq` | `GetFrameSeq` | — | `number` | `nextdos::video_get_frame_seq()`：最新帧 seq（0 = 尚无帧），零拷贝轮询 |
@@ -128,7 +129,7 @@ ArkTS Startup
 
 | ArkTS 调用点 | 使用的导出 |
 | --- | --- |
-| [DosEmulator.ets](../../entry/src/main/ets/model/DosEmulator.ets) | `initResources` / `init` / `start` / `stop` / `reset` / `pause` / `resume` / `mountFolder` / `unmountFolder` / `injectKey` / `injectMouse` / `getFrameSeq` / `getFrame` / `setCanvasSize` / `getMouseLayout` |
+| [DosEmulator.ets](../../entry/src/main/ets/model/DosEmulator.ets) | `initResources` / `init` / `start` / `stop` / `reset` / `pause` / `resume` / `mountFolder` / `unmountFolder` / `injectKey` / `releaseAllKeys` / `injectMouse` / `getFrameSeq` / `getFrame` / `setCanvasSize` / `getMouseLayout` |
 | [EmulatorScreen.ets](../../entry/src/main/ets/view/EmulatorScreen.ets) | 仅 `import type { FrameInfo, MouseLayout }`；输入与坐标映射经 `DosEmulator` 间接调用 |
 
 > 所有挂载都由 [DosEmulator.writeConfig](../../entry/src/main/ets/model/DosEmulator.ets)
