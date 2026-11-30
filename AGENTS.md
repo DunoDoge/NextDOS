@@ -55,7 +55,8 @@ git config core.hooksPath .husky
 - Before committing, review the full diff and clean it up: remove redundant code, stale comments, debug leftovers and
   commented-out blocks; keep only comments that state a constraint the code cannot show.
 - Commit messages follow `commitlint.config.js`, enforced by the husky commit-msg hook (`npm run commitlint` to check
-  locally): `type(scope): 中文描述` — the subject must contain Chinese (tech terms may stay English), scope is one of
+  locally): `type(scope): 中文描述` — the subject must contain Chinese (tech terms may stay English), scope is
+  OPTIONAL, so `type: 中文描述` is valid; when a scope is given it must be one of
   `view` `model` `engine` `build` `docs` `wiki` `readme` `agents` `resources` (`docs` is general docs such as prd and
   engine internals; `wiki`/`readme`/`agents` are the code wiki, root README and this file; a new scope must be added to
   BOTH `commitlint.config.js` and this file), header ≤ 100 chars, no dash (`——`/`—`/`--`) anywhere in the message

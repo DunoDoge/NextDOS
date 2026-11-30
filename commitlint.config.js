@@ -1,7 +1,7 @@
 // commitlint 配置：Conventional Commits + 中文提交规范
 // 完整规范见 AGENTS.md「Conventions」提交消息条目
 // 校验规则：
-//   - 必须包含 scope（scope-empty）
+//   - scope 可选；填写时必须属于 scope-enum 清单
 //   - subject（描述）必须含中文字符（subject-chinese，自定义）
 //   - 提交信息禁止破折号 ——/—/--（no-dash，自定义），详情写 body
 //   - body 统一使用无序号列表（body-list，自定义）
@@ -42,7 +42,7 @@ module.exports = {
     },
   ],
   rules: {
-    'scope-empty': [2, 'never'], // scope 必填
+    'scope-empty': [0], // scope 可选，可为空
     'subject-case': [0], // 中文描述不适用大小写规则
     'header-max-length': [2, 'always', 100],
     'body-leading-blank': [2, 'always'], // 详情写 body 时须空行分隔，否则并入标题
@@ -51,7 +51,7 @@ module.exports = {
     // 本项目规范不使用 footer（body 统一 "- " 列表）；中文 body 中的 # 引用（如 SIGSEGV 地址 #912）
     // 会被 conventional-commits-parser 误判为 issue 引用划入 footer，故关闭该默认提示
     'footer-leading-blank': [0],
-    // scope 列表（新增 scope 需同步本清单与 AGENTS.md）；NextDOS 架构：
+    // scope 可选，填写时须属于下列清单（新增 scope 需同步本清单与 AGENTS.md）；NextDOS 架构：
     // view=ArkTS UI，model=ArkTS 非 UI 层，engine=C++ 原生层与 DOSBox 引擎，
     // build=工程配置/权限/依赖，docs=一般文档（prd、引擎内幕），
     // wiki=docs/wiki 代码维基，readme=根 README，agents=AGENTS.md 与代理记忆，
