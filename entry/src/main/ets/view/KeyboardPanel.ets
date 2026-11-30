@@ -346,17 +346,26 @@ export struct KeyboardPanel {
   }
 
   aboutToDisappear(): void {
+    // A touch still down on a non-sticky key holds it in the guest: the
+    // unmount (hide, mode swap) must release it too, not just the latched
+    // modifiers. repeatKey is the single hold slot and startRepeat never
+    // records a sticky key, so capture it before stopRepeat clears it.
+    const held: KbKey | null = this.repeatKey;
     this.stopRepeat();
+    if (held !== null) {
+      this.emu.injectKey(held.code, false, this.shiftOn);
+    }
     // Hiding the panel mid-press must not leave the guest with a held
     // modifier: the engine waits for an up event that would never come.
-    if (this.shiftOn) {
-      this.emu.injectKey(KeyCode.KEYCODE_SHIFT_LEFT, false, true);
+    // Release order mirrors releaseKey (key, Alt, Ctrl); Shift is last.
+    if (this.altOn) {
+      this.emu.injectKey(KeyCode.KEYCODE_ALT_LEFT, false);
     }
     if (this.ctrlOn) {
       this.emu.injectKey(KeyCode.KEYCODE_CTRL_LEFT, false);
     }
-    if (this.altOn) {
-      this.emu.injectKey(KeyCode.KEYCODE_ALT_LEFT, false);
+    if (this.shiftOn) {
+      this.emu.injectKey(KeyCode.KEYCODE_SHIFT_LEFT, false, true);
     }
   }
 

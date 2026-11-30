@@ -729,6 +729,9 @@ struct Index {
     // the HUD off, and a stale editing flag would remount straight into the
     // editor on the next open.
     this.gamepadEditing = false;
+    // The sheet declines every injection path (modalOpen), so keys stuck
+    // in the guest must be released as it opens.
+    this.emu.releaseAllKeys();
     this.showSettings = true;
   }
 
@@ -1037,6 +1040,23 @@ struct Index {
       Divider().color('#2A2A2E')
 
       Row({ space: 12 }) {
+        SymbolGlyph($r('sys.symbol.keyboard'))
+          .fontSize(22)
+          .fontColor(['#DDDDDD'])
+        Text('释放所有按键')
+          .fontSize(16)
+          .fontColor('#FFFFFF')
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .height(40)
+      .onClick(() => {
+        this.emu.releaseAllKeys();
+      })
+
+      Divider().color('#2A2A2E')
+
+      Row({ space: 12 }) {
         SymbolGlyph($r('sys.symbol.gearshape'))
           .fontSize(22)
           .fontColor(['#DDDDDD'])
@@ -1104,7 +1124,11 @@ struct Index {
       radius: 12,
       mask: { color: Color.Transparent },
       onStateChange: (event: PopupStateChangeParam) => {
-        if (!event.isVisible) {
+        if (event.isVisible) {
+          // The menu declines every injection path (modalOpen), so keys
+          // stuck in the guest must be released as it opens.
+          this.emu.releaseAllKeys();
+        } else {
           this.showMenu = false;
         }
       },

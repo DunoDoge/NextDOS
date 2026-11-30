@@ -105,6 +105,33 @@ export struct ControlKeyBar {
     return false;
   }
 
+  aboutToDisappear(): void {
+    // Unmounting (overlay swap, keyboard opening) must release everything
+    // the bar holds in the guest: the key whose touch is still down
+    // (pressedId is the single hold slot) and the latched sticky
+    // modifiers — the engine waits for up events nothing else would send.
+    // releaseKey already emits the key-up then the Alt/Ctrl ups, so a found
+    // key owns the whole release; otherwise only the latched modifiers remain.
+    const pressedId: string = this.pressedId;
+    const rows: ControlKeyDef[][] = [this.left1, this.right1, this.left2, this.right2];
+    for (let r = 0; r < rows.length; r++) {
+      const row: ControlKeyDef[] = rows[r];
+      for (let i = 0; i < row.length; i++) {
+        const key: ControlKeyDef = row[i];
+        if (key.id === pressedId && !key.sticky) {
+          this.releaseKey(key);
+          return;
+        }
+      }
+    }
+    if (this.altOn) {
+      this.emu.injectKey(KeyCode.KEYCODE_ALT_LEFT, false);
+    }
+    if (this.ctrlOn) {
+      this.emu.injectKey(KeyCode.KEYCODE_CTRL_LEFT, false);
+    }
+  }
+
   private pressKey(key: ControlKeyDef): void {
     if (key.sticky) {
       // Sticky toggle: latch sends the down event, unlatch sends the up.
