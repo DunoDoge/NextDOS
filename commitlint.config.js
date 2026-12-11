@@ -63,6 +63,13 @@ module.exports = {
         'view', 'model', 'engine', 'build', 'docs', 'wiki', 'readme', 'agents', 'resources',
       ],
     ],
+    // type 在 conventional 默认清单上追加 spec：spec 用于 OpenSpec 规格与变更工件
+    // （type-enum 在 @commitlint/config-conventional 中为 error 级，须显式覆盖才能扩展）
+    'type-enum': [
+      2,
+      'always',
+      ['build', 'chore', 'ci', 'docs', 'feat', 'fix', 'perf', 'refactor', 'revert', 'spec', 'style', 'test'],
+    ],
     'subject-chinese': [2, 'always'],
     'no-dash': [2, 'always'],
     'body-list': [2, 'always'],
