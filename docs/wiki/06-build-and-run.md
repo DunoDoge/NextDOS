@@ -91,21 +91,29 @@ target_link_libraries(entry PUBLIC
 ## 3. HarmonyOS 构建（hvigor）
 
 - 工程级 [hvigorfile.ts](../../hvigorfile.ts) 只挂 `appTasks`；
-  模块级 `entry/hvigorfile.ts` 挂 `hapTasks`。
+  模块级 `entry/hvigorfile.ts` 与 `acl_platform/hvigorfile.ts` 都挂 `hapTasks`。
 - [build-profile.json5](../../build-profile.json5)（已 gitignore）由
   [build-profile.template.json5](../../build-profile.template.json5) 生成：
   - 产品 `default`：`targetSdkVersion 26.0.0`、`runtimeOS: HarmonyOS`、
     `nativeCompiler: BiSheng`、`strictMode.caseSensitiveCheck/useNormalizedOHMUrl`；
-  - 模块 `entry` 的 `default` target。
+  - 模块顺序为 `entry` 在前、`acl_platform` 在后，两者的 `default` target 都
+    `applyToProducts: ["default"]`。
 - 模块级 [entry/build-profile.json5](../../entry/build-profile.json5)：
   `apiType: stageMode`，release 关闭混淆（`obfuscation.enable=false`）并在
   release 下 strip native 调试符号。
+- [acl_platform/src/main/module.json5](../../acl_platform/src/main/module.json5) 是只有
+  `tablet` / `2in1` 的 feature HAP（`deliveryWithInstall: true`），只在
+  `requestPermissions` 声明 `ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY`，
+  无 Ability、页面、ArkTS/native 代码与资源。子模块声明的权限在安装并获授权后对整个应用生效：
+  手机只装 `entry`（无 ACL），平板/2in1 额外安装 `acl_platform` 后，进程内 dynrec 可在平台允许时
+  申请 RWX 缓存。不要把该权限挪进 `entry/src/main/module.json5`。
 - [oh-package.json5](../../oh-package.json5)（工程级）只含测试框架
   `@ohos/hypium`、`@ohos/hamock`；[package.json](../../package.json) 仅用于 commitlint，
   **不参与 HarmonyOS 构建**。
 
-> **重要**：必须使用 DevEco Studio **内置**的 hvigor；用全局 npm 安装的 hvigor 版本
-> 不匹配会失败。
+> **重要**：必须使用与工程 `modelVersion` 匹配的 hvigor。配套 DevEco Studio 内置 hvigor 或
+> command-line-tools 的 `hvigorw` 可用；`devecocli` 内置的 hvigor 可能过旧，会报
+> `Unsupported modelVersion of Hvigor`。
 
 ---
 
@@ -117,12 +125,23 @@ target_link_libraries(entry PUBLIC
    并在 DevEco 中配置自动签名。
 2. 选择设备（模拟器或真机）→ Run / Debug `entry` 模块。
 
-### 方式 B：命令行（DevEco 内置 hvigorw）
+### 方式 B：命令行（匹配 modelVersion 的 hvigorw）
 
-```powershell
-# 在工程根目录，调用 DevEco Studio 安装目录自带的 hvigorw（仓库根目录没有 hvigorw 包装脚本）
-& "<DevEco 安装目录>\tools\hvigor\bin\hvigorw.bat" assembleHap --mode module -p product=default
+```bash
+# 在工程根目录，使用 command-line-tools 的 hvigorw（或配套 DevEco Studio 内置 hvigorw）
+hvigorw --no-daemon -p product=default -p buildMode=debug assembleApp
 ```
+
+整包构建产出 `build/outputs/default/NextDOS-default-signed.app`，内含：
+
+- `entry-default.hap`：`module.name: "entry"`，`deviceTypes: ["phone", "tablet", "2in1"]`，
+  权限为 `INTERNET` + `FILE_ACCESS_PERSIST`，每 ABI 一份 `libentry.so`；
+- `acl_platform-default.hap`：`module.name: "acl_platform"`，`type: "feature"`，
+  `deviceTypes: ["tablet", "2in1"]`，仅声明
+  `ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY`，无 `.so`/业务代码。
+
+本地安装验证：手机只安装 `entry` HAP 可用普通调试 Profile；平板/2in1 要同时安装
+`entry` 与 `acl_platform`，且签名 Profile 必须包含该 ACL 权限，否则安装会失败。
 
 ### 运行前置条件
 

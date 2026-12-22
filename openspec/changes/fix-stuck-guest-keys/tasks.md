@@ -54,11 +54,19 @@
   with the final code. `devecocli build` cannot be used for this project: its
   bundled hvigor 6.23.15 supports `modelVersion` 6.1.0 only, the project declares
   26.0.0.
-- [ ] 5.2 On-device verification (tablet + external keyboard, 禁用系统软键盘 on):
-  reproduce the Tab cycling, open the quick menu, confirm the cycling stops and
-  typing works afterwards; confirm the 释放所有按键 row does the same standalone;
-  pull the debug log and record which loss variant (lone make vs. repeat flood) it
-  shows. Verify: observed on device; findings recorded in the commit body.
+- [x] 5.2 Tab 自释放（本机 2in1 HUAWEI MateBook Pro，HarmonyOS 6.1，真机）：
+  `uinput -K -d 2049` 注入只有 make 的 Tab（平台侧确认 "you have a key 2049 not
+  release"），hilog 依次出现 `injectKey code=2049 down=1` 与 `down=0`，即应用自己补发
+  break；guest 命令行补全只前进一步，随后 4 秒的两张截图内容一致。`de` + Tab、以及与
+  之相隔数秒的两次真实按键，均只推进一次。`uitest uiInput keyEvent 2049` 的真实 make/up
+  只多出一个 unmatched break（引擎 mapper 视为 no-op）。
+- [x] 5.3 恢复路径仍有效（同机型）：`uinput -K -d 2017` 造出只有 make 的字母 A，guest
+  打字机持续刷屏；打开设置面板（onAppear 调 `releaseAllKeys`）后刷屏立即停止，关闭面板
+  后继续输入不再复现。快捷菜单的「释放所有按键」行走同一接口；2in1 不挂载快捷菜单，该项
+  只在触屏机型可达（代码路径一致，未在触屏机型复测）。
+- [ ] 5.4 去重未单独真机取证：原生按 scancode 记录按下态、重复 down 直接丢弃，但
+  guest 的打字机重复会掩盖"一次 make 还是两次 make"，界面层无法区分，本轮只做代码核对。
+  Tab 走 make/break 成对注入，不进入按下态，因此该修复不依赖去重结论。
 
 ## Workflow follow-up
 

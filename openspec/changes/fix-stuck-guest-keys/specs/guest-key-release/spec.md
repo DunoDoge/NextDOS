@@ -97,3 +97,23 @@ shows the exact down/up sequence the platform delivered.
 - **WHEN** a stuck-key repro runs with debug logging enabled
 - **THEN** the log shows whether the sequence was a lone key-down with no key-up or a
   flood of repeated key-downs, distinguishing the platform-side loss variant
+
+### Requirement: A guest-owned key whose platform key-up is lost releases itself
+
+For a guest-owned key whose platform key-up never reaches the app (measured on device:
+Tab at the `onKeyPreIme` stage, while the direction keys and Enter deliver both
+halves), the system SHALL inject the key once per platform key-down as a make/break
+pair, so no press can leave the guest's typematic armed and the DOS shell cannot keep
+re-running command-line completion after the key was released. A key-up the platform
+does deliver SHALL still be injected.
+
+#### Scenario: Tab press leaves nothing held
+
+- **WHEN** a Tab key-down reaches the `onKeyPreIme` stage and no key-up ever follows
+- **THEN** the guest receives exactly one make and one break, the command line
+  completes once, and no further completion cycling happens afterwards
+
+#### Scenario: A delivered key-up still passes
+
+- **WHEN** the platform does deliver the key-up for such a key
+- **THEN** that key-up is injected as well and the guest keeps no held state

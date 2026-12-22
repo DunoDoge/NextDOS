@@ -139,3 +139,24 @@ revert the commit — behavior returns to today's (stuck keys have no recovery p
 - Which platform loss variant the repro exhibits (lone make vs. repeat flood) —
   answered by the debug log during on-device verification; does not change the
   approach, specs, or task breakdown.
+
+## Follow-up (2026-12-22): measured variant and the Tab self-release
+
+The open question is answered, and it changes the fix for one key. On the local 2in1
+(HUAWEI MateBook Pro, HarmonyOS 6.1) a lone-make loss is **deterministic for Tab**:
+three consecutive Tab presses at `onKeyPreIme` logged `injectKey code=2049 down=1`
+with no `down=0` at all, while the direction keys (2012..2015) and Enter (2054)
+logged both halves. The release-all path therefore only stopped the cycling after the
+fact — the reported symptom ("press Tab, completion keeps jumping") came back on
+every press, because nothing ever disarmed the typematic.
+
+D1's recovery-by-re-press does not apply to a key whose key-up is never delivered:
+the recovery press is another lone make, so the cycling restarts instead of stopping.
+The fix for such a key belongs at the injection site, not in recovery: Tab is
+injected as a make/break pair per platform key-down (`DosKeyMap.needsSynthesizedKeyUp`
+-> `Index.injectGuestOwnedKey`), and a real up, if a platform ever delivers one, is
+injected too and lands as an unmatched break the mapper ignores. Consequence accepted:
+Tab's native dedup latch never holds the key, so an OS-level repeat flood of Tab
+key-downs becomes one completion per delivered press instead of a collapsed single
+make; Tab is not a hold key, and the alternative (scheduling a deferred break) would
+add a timer purely to preserve a latch that has nothing left to protect.

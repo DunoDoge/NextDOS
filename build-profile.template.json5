@@ -38,6 +38,18 @@
           ]
         }
       ]
+    },
+    {
+      "name": "acl_platform",
+      "srcPath": "./acl_platform",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
     }
   ]
 }

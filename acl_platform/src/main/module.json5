@@ -1,0 +1,18 @@
+{
+  "module": {
+    "name": "acl_platform",
+    "type": "feature",
+    "description": "ACL permission carrier for tablet and 2in1 builds.",
+    "deviceTypes": [
+      "tablet",
+      "2in1"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "requestPermissions": [
+      {
+        "name": "ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY"
+      }
+    ]
+  }
+}

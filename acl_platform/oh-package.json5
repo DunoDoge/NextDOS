@@ -1,0 +1,10 @@
+{
+  "name": "acl_platform",
+  "version": "1.0.0",
+  "description": "ACL permission carrier for tablet and 2in1 builds.",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {
+  }
+}

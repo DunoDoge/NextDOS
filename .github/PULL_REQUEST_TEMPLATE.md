@@ -23,9 +23,9 @@ scope 从下方「变更类型」中择一；描述用中文撰写，技术名�
 
 ## 验证记录
 
-<!-- 最小门槛：assembleHap 通过且 codelinter 0 error；实际跑过的检查需写入提交 body -->
+<!-- 最小门槛：assembleApp 通过且 codelinter 0 error；实际跑过的检查需写入提交 body -->
 
-- [ ] `assembleHap` 构建通过
+- [ ] `assembleApp` 构建通过
 - [ ] `codelinter` 0 error
 - [ ] （C++ 改动）`.native-build-arm64` 与 `.native-build-x86_64` 均编译链接通过
 - [ ] （模拟器行为改动）已在 DevEco 模拟器或真机验证，覆盖启动 / 按键注入 / 鼠标映射 / 挂载 / 声音中相关项；两者均不可达时在此写明
