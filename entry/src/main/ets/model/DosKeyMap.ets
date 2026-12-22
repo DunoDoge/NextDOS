@@ -95,6 +95,18 @@ export class DosKeyMap {
   }
 
   /**
+   * Guest-owned keys whose platform key-up is never delivered to the app:
+   * measured on device, three Tab presses reached onKeyPreIme as make only,
+   * while the direction keys and Enter delivered both halves. The injection
+   * site must therefore emit the break itself (a lone make arms the guest
+   * typematic with nothing to disarm it); Tab is not a hold key, so pairing
+   * costs nothing.
+   */
+  static needsSynthesizedKeyUp(keyCode: number): boolean {
+    return keyCode === KeyCode.KEYCODE_TAB;
+  }
+
+  /**
    * Keys that activate a focused UI control instead of reaching the
    * guest. Only the page root intercepts these: while the IME field is
    * focused, Enter must stay on the content-diff path (the field commits

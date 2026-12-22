@@ -419,6 +419,15 @@ struct Index {
       !(allowActivation && DosKeyMap.isActivationKey(event.keyCode))) {
       return false;
     }
+    // Tab's platform key-up never arrives (DosKeyMap.needsSynthesizedKeyUp):
+    // without our own break the guest typematic re-runs completion forever.
+    if (DosKeyMap.needsSynthesizedKeyUp(event.keyCode)) {
+      this.emu.injectKey(event.keyCode, event.type === KeyType.Down);
+      if (event.type === KeyType.Down) {
+        this.emu.injectKey(event.keyCode, false);
+      }
+      return true;
+    }
     this.emu.injectKey(event.keyCode, event.type === KeyType.Down);
     return true;
   }

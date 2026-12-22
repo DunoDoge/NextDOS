@@ -189,7 +189,13 @@ acl_platform/         module root: hvigorfile.ts, build-profile.json5, oh-packag
 - Guest-owned keys are intercepted at `onKeyPreIme` (root + imeLayer) and consumed: `DosKeyMap.isTraversalKey`
   (Tab, direction keys) plus `isActivationKey` (Enter family, root only — the field's Enter stays on the
   content-diff path). Tab is the key that cannot be handled any other way: the focus stage consumes it and
-  `onKeyEvent` never fires for it (measured on device), so the guest silently loses command line completion. The
+  `onKeyEvent` never fires for it (measured on device), so the guest silently loses command line completion. Tab's
+  key-up is not delivered to `onKeyPreIme` either (three presses logged only the make, while the direction keys and
+  Enter logged both halves), so `injectGuestOwnedKey` emits Tab as a make/break PAIR (see
+  `DosKeyMap.needsSynthesizedKeyUp`) and passes a real up through as an extra unmatched break, which the engine's
+  mapper treats as a no-op: a lone make arms the guest typematic with no break to disarm it and the shell re-runs
+  completion forever (the "candidates keep jumping" report; 释放所有按键 only stops it after the fact). Tab is not a
+  hold key, so pairing costs nothing — never "restore" plain down/up symmetry here without a device measurement. The
   direction keys do reach `onKeyEvent` and are injected there, but they also drive focus traversal, which parks
   focus on the corner chrome; Enter then activates that button instead of executing the guest command, so the
   interception keeps focus on the page. Every touch-only chrome button (control overlay corners, the top-right gear
