@@ -201,15 +201,31 @@ acl_platform/         module root: hvigorfile.ts, build-profile.json5, oh-packag
   interception keeps focus on the page. Every touch-only chrome button (control overlay corners, the top-right gear
   chip, KeyboardPanel
   hide, 2in1 title-bar symbols) carries `tabIndex(-1)`: focusable for taps and assistive focus, invisible to Tab
-  traversal. Two consequences are deliberate: (a) while the settings sheet or the quick menu is open every
+  traversal. Deliberate consequence: while the settings sheet, the quick menu or the control panel is open every
   hardware-key path declines (`Index.modalOpen`), so the overlay keeps its keys and none of them reach the guest
-  running behind it; (b) with the guest owning these keys the app's own chrome has no keyboard route on any form
-  factor, and 2in1 — which mounts no control overlay, so its title row is the whole control surface — reaches it by
-  pointer only. Every 2in1 has a pointer, and a keyboard escape hatch would have to take a key away from the guest
-  (DOS apps use F1..F12 heavily), so adding one is a separate decision, not part of the input fix. All of it rests
+  running behind it. All of it rests
   on `Index.imeFieldActive` (mount + focus, never `onBlur` alone) being the predicate shared by the root
   `onKeyPreIme` and `handleKey`: the field can be unmounted (`blockSoftKeyboard`, in-app keyboard) without a
   guaranteed blur, and a stuck flag would either drop every key at the root or restore the Tab defect.
+- With the guest owning those keys the app's own chrome has no keyboard route, so the app reserves exactly one host
+  chord: `Ctrl+Alt+C` (`Index.isChromeChord`) opens the control panel (`actionSheet`), a keyboard mirror of the chrome
+  rows (pause/resume, reset, mount C:, mount CD, release all keys, settings, plus the in-app keyboard toggle off
+  2in1). Ctrl+Alt+letter is rare in DOS software, unlike Ctrl+letter, Alt+letter, F1..F12, Tab or the arrows; the Meta
+  key is free in the guest but the 2in1 launcher consumes it first (measured). The chord is consumed at both
+  `onKeyPreIme` handles, so the guest never sees the C; Ctrl/Alt are latched by `trackHostModifiers` from the same
+  key stream because `KeyEvent.getModifierKeyState` reports false under real input on device, and the root `onBlur`
+  clears the latches (a modifier released while another window had focus never delivers its key-up).
+  The panel is a modal in the `modalOpen()` sense and is an IN-PAGE overlay, never a `bindSheet` — a sheet takes key
+  delivery away from the page (measured: with a sheet open neither its content nor the root `onKeyPreIme` saw the
+  direction keys), which would leave the panel keyboard-dead with the guest's own keys unable to reach anything.
+  Selection is app-driven (`@State actionFocus`, moved by `moveActionFocus`, executed by `runAction`): the panel rows
+  never hold framework focus on device, so Enter is handled in `handleActionPanelKey` alongside Up/Down/Tab/Space/Esc.
+  Two device-measured rendering constraints: the overlay must be a direct child of the page Stack OUTSIDE any
+  `if (!IS_DESKTOP)` branch (on the 2in1 `IS_DESKTOP` is true, so a panel nested there never builds at all), and the
+  dim + outside-tap dismissal must sit on that full-size Stack itself — an empty `Column` at 100% x 100% paints
+  nothing and leaves the canvas undimmed. Row icon and label are read inside `actionRow` through
+  `actionIcon(index)`/`actionLabel(index)` rather than passed as `@Builder` arguments, which are evaluated when the
+  enclosing branch runs and left stale text after the state changed (measured: pausing left the row reading 暂停).
 - The `blockSoftKeyboard` setting (settings sheet 禁用系统软键盘, persisted via `AppSettings`) unmounts
   `imeLayer` for good: canvas taps then never summon the system soft keyboard, and text goes through `KeyboardPanel`
   or hardware keyboards only. Pure UI behavior, no engine involvement, effective the moment it is set.

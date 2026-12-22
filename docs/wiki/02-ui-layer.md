@@ -104,9 +104,22 @@ boot()
 `onKeyPreIme` 返回 `true` 表示事件已消费（SDK 声明里列出的是 `keyboardShortcut`、输入法事件、`onKeyEventDispatch` 与 `onKeyEvent`，
 是否一并挡下走焦没有文档说明；实测表现是 Tab 不再落到控制栏按钮上，但同一提交里的 `tabIndex(-1)` 让这两者在真机上无法彼此隔离）。
 因此在这里注入并消费才能让 guest 独占这些键；根节点与字段的回调互斥（字段挂载且聚焦时根节点不注入），避免同一按键被注入两次；
-设置面板或快捷菜单打开时四条硬件键注入路径（两个 `onKeyPreIme`、根与字段的 `onKeyEvent`）一律放弃，按键留给界面。
+设置面板、快捷菜单或按键面板打开时四条硬件键注入路径（两个 `onKeyPreIme`、根与字段的 `onKeyEvent`）一律放弃
+（统一谓词 `modalOpen()`），按键留给界面。
 两个副作用要记住：字段聚焦时系统输入法同样看不到方向键，组合输入的候选导航会受影响；guest 独占这些键后应用自身 chrome
-在键盘上不再可达，2in1 的取舍见 AGENTS.md。
+需要另一条键盘入口，见下节。
+
+**chrome 键盘入口（Ctrl+Alt+C）**：`handleChromeChord` 在两处 `onKeyPreIme` 最先调用，命中 `isChromeChord`
+（`KEYCODE_C` + `hostCtrlDown` + `hostAltDown`）就消费事件并打开按键面板 `actionSheet`，guest 永远看不到这个 C。
+Ctrl/Alt 由 `trackHostModifiers` 从同一按键流自行锁存 —— `KeyEvent.getModifierKeyState` 在真机真实输入下恒
+返回 false（实测），根节点 `onBlur` 清锁存（焦点离开期间松开的修饰键不会有抬键送达）。面板是 `modalOpen()` 意义上的模态、
+且是页内 overlay 而非 `bindSheet`（sheet 会抢走页面的按键投递，实测 sheet 打开后方向键谁都收不到）。选中项由
+`@State actionFocus` 应用驱动（`moveActionFocus` 移动、`runAction` 执行），`handleActionPanelKey` 处理
+上/下/Tab/空格/回车/Esc，其余键随后被 `modalOpen()` 放弃，不会漏给 guest。三个真机实测约束：overlay 必须是页面 Stack
+的直接子节点且不能放在 `if (!IS_DESKTOP)` 分支里（2in1 上 `IS_DESKTOP` 为 true，分支内的面板根本不构建）；变暗与点击外部
+关闭必须挂在那层全尺寸 Stack 上（空 `Column` 撑满 100%x100% 也画不出颜色，实测画布不变暗）；行的图标/文案在
+`actionRow` 内通过 `actionIcon(index)`/`actionLabel(index)` 读取，不能作为 `@Builder` 参数传入（参数在外层分支执行时求值一次，
+状态变化后文案停在旧值，实测暂停后该行仍显示「暂停」）。
 
 ### 2.4 挂载逻辑
 
@@ -143,6 +156,10 @@ boot()
   不得注入退格，否则新聚焦后软键盘的第一个字符会幻影删掉虚拟键盘最后输入的字符。
   输入法对仅含哨兵的空字段的退格会**双报**（组合区清除与内容删除各报一次 `''`），
   该分支按 80ms 同击窗口去重；内容态删除为单报，无需去重。
+- `actionSheet()` / `actionRow(index)`：Ctrl+Alt+C 打开的按键面板（chrome 的键盘镜像，行：暂停/继续、重启、
+  挂载 C: 目录、挂载 CD 映像、释放所有按键、设置，非桌面再加屏幕键盘）。挂载点是页面 Stack 的**直接子节点**、
+  位在 `if (!IS_DESKTOP)` 分支之外，外层全尺寸 Stack 自带 `#66000000` 变暗与点击关闭，卡片 `.onClick(()=>{})`
+  吞掉自身点击；宽 `actionSheetWidthVp()`（360vp，窄窗留边），高亮随 `actionFocus`。
 - `build()`：桌面加标题行；触屏以 `emulatorStack()`（唯一渲染路径：`EmulatorScreen` +
   `imeLayer`/`controlOverlay`/右上角齿轮芯片/悬浮态 `KeyboardPanel`）为主体。内容区是**单个 Flex**：
   无分屏时画布列占满；分屏时键盘盘面作为 Flex 内画布列**之后的条件子项**挂载，方向按 `winHeightVp`
