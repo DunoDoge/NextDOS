@@ -49,6 +49,16 @@ struct Index {
   // Settings half-modal sheet, shared by every device; one-way isShow with
   // onDisappear write-back (drag/ESC close never writes a one-way variable).
   @State showSettings: boolean = false;
+  // Keyboard-reachable control panel (Ctrl+Alt+C). The guest owns Tab, the
+  // direction keys and the Enter family, so a modal panel is the only place
+  // where those keys may drive the app's own controls (see modalOpen).
+  @State showActionSheet: boolean = false;
+  // Highlighted row of the control panel, moved by handleActionPanelKey and
+  // by a tap on a row (one cursor for pointer and keyboard).
+  @State actionFocus: number = 0;
+  // Host modifier latch for the Ctrl+Alt+C chord (see trackHostModifiers).
+  private hostCtrlDown: boolean = false;
+  private hostAltDown: boolean = false;
   @State folderMounted: boolean = false;
   @State mountBusy: boolean = false;
   // CD slot state, mirroring folderMounted/mountBusy: cdMounted drives both
@@ -370,7 +380,61 @@ struct Index {
    * the overlay. Consulted by every hardware-key injection path.
    */
   private modalOpen(): boolean {
-    return this.showSettings || this.showMenu;
+    return this.showSettings || this.showMenu || this.showActionSheet;
+  }
+
+  /**
+   * The host chord that hands the keyboard back to the app: Ctrl+Alt+C. The
+   * guest owns Tab, the direction keys and the Enter family, and every
+   * touch-only chrome button is tabIndex(-1), so without an explicit entry the
+   * app's own controls are unreachable from a keyboard (issue #3). Ctrl+Alt+
+   * letter is rare in DOS software, unlike Ctrl+letter, Alt+letter, F1..F12,
+   * Tab or the arrows; the Meta key would have been free in the guest but the
+   * 2in1 system launcher consumes it first. The modifiers come from
+   * trackHostModifiers, not getModifierKeyState (see there).
+   */
+  private isChromeChord(event: KeyEvent): boolean {
+    return event.keyCode === KeyCode.KEYCODE_C && this.hostCtrlDown && this.hostAltDown;
+  }
+
+  /**
+   * Tracks Ctrl/Alt from the same key stream the chord is read on. KeyEvent's
+   * getModifierKeyState is optional and reported false for every key under
+   * injected input on device (probe: ctrl/alt make arrived, modifiers.state
+   * stayed false), so it cannot be the source of truth; both handlers call
+   * this before the modal check, which keeps the flags correct even while an
+   * overlay owns the keyboard. Root onBlur clears them, because a modifier
+   * released while another window had focus never delivers its key-up here.
+   */
+  private trackHostModifiers(event: KeyEvent): void {
+    const down: boolean = event.type === KeyType.Down;
+    switch (event.keyCode) {
+      case KeyCode.KEYCODE_CTRL_LEFT:
+      case KeyCode.KEYCODE_CTRL_RIGHT:
+        this.hostCtrlDown = down;
+        break;
+      case KeyCode.KEYCODE_ALT_LEFT:
+      case KeyCode.KEYCODE_ALT_RIGHT:
+        this.hostAltDown = down;
+        break;
+      default:
+        break;
+    }
+  }
+
+  private handleChromeChord(event: KeyEvent): boolean {
+    this.trackHostModifiers(event);
+    if (!this.booted || !this.isChromeChord(event)) {
+      return false;
+    }
+    if (event.type === KeyType.Down && !this.modalOpen()) {
+      // Same modal contract as the quick menu and the settings sheet: the
+      // panel owns the keyboard, so a key held behind it must be released.
+      this.emu.releaseAllKeys();
+      this.actionFocus = 0;
+      this.showActionSheet = true;
+    }
+    return true;
   }
 
   private handleKey(event: KeyEvent): void {
@@ -1091,6 +1155,211 @@ struct Index {
     // popupColor behind this content (and colors the arrow to match).
   }
 
+  /** Panel width: the designed 360vp, clamped to the window like the
+   * settings card so narrow portrait windows keep a margin. */
+  private actionSheetWidthVp(): number {
+    if (this.winWidthVp <= 0) {
+      return 360;
+    }
+    return Math.min(360, this.winWidthVp - 32);
+  }
+
+  /** Rows the panel shows; the in-app keyboard toggle does not exist on 2in1
+   * (the bottom quick bar owns it there). */
+  private actionRowCount(): number {
+    return IS_DESKTOP ? 6 : 7;
+  }
+
+  private actionIcon(index: number): Resource {
+    switch (index) {
+      case 0:
+        return this.paused ? $r('sys.symbol.play_fill') : $r('sys.symbol.pause');
+      case 1:
+        return $r('sys.symbol.arrow_clockwise');
+      case 2:
+        return this.folderMounted ? $r('sys.symbol.folder_fill') : $r('sys.symbol.folder');
+      case 3:
+        return this.cdMounted ? $r('sys.symbol.minus_circle_fill') : $r('sys.symbol.opticaldisc');
+      default:
+        return index === 5 ? $r('sys.symbol.gearshape') : $r('sys.symbol.keyboard');
+    }
+  }
+
+  private actionLabel(index: number): string {
+    switch (index) {
+      case 0:
+        return this.paused ? '继续' : '暂停';
+      case 1:
+        return '重启模拟器';
+      case 2:
+        return '挂载 C: 目录';
+      case 3:
+        return '挂载 CD 映像';
+      case 4:
+        return '释放所有按键';
+      case 5:
+        return '设置';
+      default:
+        return '屏幕键盘';
+    }
+  }
+
+  private moveActionFocus(delta: number): void {
+    const count: number = this.actionRowCount();
+    this.actionFocus = (this.actionFocus + delta + count) % count;
+  }
+
+  /**
+   * Runs a panel row by index. Indices are the row order in actionSheet; the
+   * panel keeps the shared modal contract, so the emulator keys are released
+   * before actions that open another surface and the reset path bumps the
+   * session exactly like the title-row button does.
+   */
+  private runAction(index: number): void {
+    switch (index) {
+      case 0:
+        this.emu.togglePause();
+        this.paused = this.emu.isPaused();
+        break;
+      case 1:
+        this.showActionSheet = false;
+        this.emu.reset();
+        this.emuSession++;
+        this.paused = false;
+        break;
+      case 2:
+        this.showActionSheet = false;
+        this.handleMountButton();
+        break;
+      case 3:
+        this.showActionSheet = false;
+        this.handleCdButton();
+        break;
+      case 4:
+        this.emu.releaseAllKeys();
+        break;
+      case 5:
+        this.showActionSheet = false;
+        this.openSettings();
+        break;
+      case 6:
+        this.showActionSheet = false;
+        this.toggleKeyboard();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /**
+   * Panel keys, consumed at onKeyPreIme. The selection is app-driven rather
+   * than framework focus: on device the sheet's rows never actually held focus
+   * (requestFocus in onAppear left Enter inert), and the root already sees
+   * every key, so this is deterministic and testable. Only the keys the panel
+   * uses are consumed; the remaining keys are declined by modalOpen afterwards,
+   * so the guest never sees them.
+   */
+  private handleActionPanelKey(event: KeyEvent): boolean {
+    if (!this.showActionSheet) {
+      return false;
+    }
+    const down: boolean = event.type === KeyType.Down;
+    switch (event.keyCode) {
+      case KeyCode.KEYCODE_DPAD_UP:
+        if (down) {
+          this.moveActionFocus(-1);
+        }
+        return true;
+      case KeyCode.KEYCODE_DPAD_DOWN:
+      case KeyCode.KEYCODE_TAB:
+        if (down) {
+          this.moveActionFocus(1);
+        }
+        return true;
+      case KeyCode.KEYCODE_ENTER:
+      case KeyCode.KEYCODE_NUMPAD_ENTER:
+      case KeyCode.KEYCODE_SPACE:
+        if (down) {
+          this.runAction(this.actionFocus);
+        }
+        return true;
+      case KeyCode.KEYCODE_ESCAPE:
+        if (down) {
+          this.showActionSheet = false;
+        }
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * One control-panel row. The highlight follows `actionFocus`, the same value
+   * the key handler moves, so the pointer and the keyboard share one cursor;
+   * the inner Row keeps the quick-menu look.
+   */
+  @Builder
+  actionRow(index: number) {
+    Row({ space: 12 }) {
+      // Icon and label are read HERE, not passed in as arguments: a @Builder
+      // argument is evaluated when the enclosing branch runs, so a row built
+      // from arguments kept stale text after the state changed (measured on
+      // device: pausing left the row reading 暂停 while the title bar already
+      // showed the resume glyph). Expressions inside the builder re-evaluate
+      // against their own dependencies.
+      SymbolGlyph(this.actionIcon(index))
+        .fontSize(22)
+        .fontColor(['#DDDDDD'])
+      Text(this.actionLabel(index))
+        .fontSize(16)
+        .fontColor('#FFFFFF')
+        .layoutWeight(1)
+    }
+    .width('100%')
+    .height(44)
+    .padding({ left: 12, right: 12 })
+    .borderRadius(8)
+    .backgroundColor(this.actionFocus === index ? '#33FFFFFF' : Color.Transparent)
+    .onClick(() => {
+      this.runAction(index);
+    })
+  }
+
+  /**
+   * Keyboard-reachable mirror of the chrome (Ctrl+Alt+C, issue #3). It is a
+   * modal: while it is open `modalOpen()` makes every injection path decline,
+   * so the guest cannot consume the keys the panel needs. Navigation is
+   * handled in handleActionPanelKey; Esc and a tap outside close it.
+   */
+  @Builder
+  actionSheet() {
+    Column({ space: 2 }) {
+      Row() {
+        Text('按键面板')
+          .fontSize(14)
+          .fontColor('#9A9AA0')
+          .layoutWeight(1)
+        Text('Ctrl+Alt+C')
+          .fontSize(12)
+          .fontColor('#6E6E76')
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 2, bottom: 8 })
+
+      this.actionRow(0)
+      this.actionRow(1)
+      this.actionRow(2)
+      this.actionRow(3)
+      this.actionRow(4)
+      this.actionRow(5)
+      if (!IS_DESKTOP) {
+        this.actionRow(6)
+      }
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 6, bottom: 12 })
+  }
+
   // Standalone settings gear at the top-right corner, moved out of the
   // bottom overlay so crowded portrait bars keep full key width and the
   // menu stays reachable while the in-app keyboard is up. Anchors the quick
@@ -1308,6 +1577,9 @@ struct Index {
       // delete decrements the guest by one. A modal keeps the keys, exactly as
       // on the root.
       .onKeyPreIme((event: KeyEvent): boolean => {
+        if (this.handleChromeChord(event) || this.handleActionPanelKey(event)) {
+          return true;
+        }
         if (this.modalOpen()) {
           return false;
         }
@@ -1434,6 +1706,38 @@ struct Index {
             .padding({ bottom: this.keyboardBottomPadVp() })
             .backgroundColor('#33000000')
         }
+      }
+      // Keyboard-reachable control panel (Ctrl+Alt+C). An in-page overlay on
+      // purpose: a bindSheet takes key delivery away from the page (measured
+      // on device: with the sheet open neither the sheet content nor the root
+      // onKeyPreIme saw the direction keys), which would leave the panel
+      // keyboard-dead. As a sibling inside the page Stack the root keeps
+      // receiving every key and handleActionPanelKey drives the cursor, the
+      // same way the guest-owned keys are handled on the canvas.
+      if (this.showActionSheet) {
+        // The dim and the outside-tap dismissal sit on the full-size Stack
+        // rather than on a child scrim: an empty Column at 100% x 100%
+        // paints nothing (measured on device, the canvas stayed undimmed),
+        // while the Stack itself fills the canvas box for certain. Clicks do
+        // not bubble in ArkUI, so the card consumes its own taps and only
+        // the area around it closes the panel.
+        Stack() {
+          Column() {
+            this.actionSheet()
+          }
+          .width(this.actionSheetWidthVp())
+          .backgroundColor('#1E1E22')
+          .borderRadius(16)
+          .shadow(ShadowStyle.OUTER_FLOATING_MD)
+          .onClick(() => {})
+        }
+        .width('100%')
+        .height('100%')
+        .alignContent(Alignment.Center)
+        .backgroundColor('#66000000')
+        .onClick(() => {
+          this.showActionSheet = false;
+        })
       }
     }
     .width('100%')
@@ -1607,10 +1911,20 @@ struct Index {
     // field's own exclusive: with the field active the field injects first, and
     // an open overlay keeps the keys for itself.
     .onKeyPreIme((event: KeyEvent): boolean => {
+      if (this.handleChromeChord(event) || this.handleActionPanelKey(event)) {
+        return true;
+      }
       if (this.imeFieldActive() || this.modalOpen()) {
         return false;
       }
       return this.injectGuestOwnedKey(event, true);
+    })
+    // A modifier released while another window held focus never delivers its
+    // key-up here; clearing the latch on blur keeps a later bare C from being
+    // read as the chord.
+    .onBlur(() => {
+      this.hostCtrlDown = false;
+      this.hostAltDown = false;
     })
     // An explicit defaultFocus(true) makes the initial page-focus descent land
     // on the first focusable child — the invisible IME TextArea on touch
