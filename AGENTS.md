@@ -1,7 +1,8 @@
 # NextDOS
 
-HarmonyOS DOS emulator: one ArkTS module (`entry`) over a vendored DOSBox Staging engine built in embed mode as a
-native `libentry.so`; phone, tablet and 2in1, stage model. SDK level, `modelVersion` and the ABI list live in
+HarmonyOS DOS emulator: one ArkTS entry module (`entry`) over a vendored DOSBox Staging engine built in embed mode as a
+native `libentry.so`, plus a tablet/2in1-only feature HAP (`acl_platform`) that carries the restricted JIT ACL
+permission; phone, tablet and 2in1, stage model. SDK level, `modelVersion` and the ABI list live in
 `build-profile.template.json5`, `entry/build-profile.json5` and `oh-package.json5` — read them there, never restate them.
 
 ## Documentation Map
@@ -15,16 +16,17 @@ native `libentry.so`; phone, tablet and 2in1, stage model. SDK level, `modelVers
 
 Two build systems: ArkTS/HAP through hvigor, the engine through CMake; the HAP ships only what hvigor builds.
 
-- Build with the hvigor bundled in DevEco Studio, never a global npm hvigor. For a CLI assembleHap with signing and hdc
-  deploy use the `arkts-build` skill; `arkts-debug` for ArkTS compile errors, `arkts-crash-diagnosis` for jscrash.
-  `codelinter` comes from the command-line-tools bundle (its SDK/hvigor are too old for assembleHap); the IDE linter is
-  an equivalent path.
+- Build with the hvigor bundled in DevEco Studio, never a global npm hvigor. For a CLI full-app build with signing
+  (`hvigorw --no-daemon -p product=default -p buildMode=debug assembleApp`) use the `arkts-build` skill and a hvigor
+  matching this project's `modelVersion` (the command-line-tools hvigor in this environment works; `devecocli`'s
+  bundled hvigor may be too old). `arkts-debug` for ArkTS compile errors, `arkts-crash-diagnosis` for jscrash.
+  `codelinter` comes from the command-line-tools bundle; the IDE linter is an equivalent path.
 - `build-profile.json5` at the repo root is gitignored and holds local signing material: generate it from
   `build-profile.template.json5` before the first build, never commit it, commit template changes instead.
 - hvigor drives the native build through `entry/build-profile.json5` → `externalNativeOptions`; its `abiFilters` is the
   only ABI truth, and the packaged library lands at `entry/build/default/intermediates/libs/default/<abi>/libentry.so`,
   which ArkTS binds through `entry/oh-package.json5` as `libentry.so` → `file:./src/main/cpp/types/libentry`.
-- After editing `entry/src/main/cpp/**`, reach a compile/link verdict in seconds instead of a full assembleHap:
+- After editing `entry/src/main/cpp/**`, reach a compile/link verdict in seconds instead of a full assembleApp:
   `.native-build-arm64` and `.native-build-x86_64` are gitignored out-of-tree CMake+Ninja configs of
   `entry/src/main/cpp`; run `cmake --build .` inside one with the `cmake` recorded as `CMAKE_COMMAND` in its
   `CMakeCache.txt`. Nothing from those trees is ever packaged.
@@ -41,12 +43,13 @@ git config core.hooksPath .husky
 
 - No real test suite: `entry/src/test` and `entry/src/ohosTest` hold only the hypium/hamock scaffold, and
   `code-linter.json5` excludes both from linting.
-- Minimum gate for any change: assembleHap succeeds and codelinter reports 0 errors; for C++ edits, additionally get
-  both `.native-build-*` trees to link.
+- Minimum gate for any change: `hvigorw --no-daemon -p product=default -p buildMode=debug assembleApp` succeeds
+  (producing `build/outputs/default/NextDOS-default-signed.app` with `entry` and `acl_platform` HAPs) and codelinter
+  reports 0 errors; for C++ edits, additionally get both `.native-build-*` trees to link.
 - Emulator behaviour cannot be verified offline — boot, key injection, mouse mapping, mount and sound are on-device.
   After finishing a task, verify it in the DevEco emulator or on a real device before calling it done; if neither is
   reachable, say so explicitly instead of claiming verified.
-- Record the checks you ran in the commit body, e.g. `- codelinter 0 error，assembleHap 通过`.
+- Record the checks you ran in the commit body, e.g. `- codelinter 0 error，assembleApp 通过`.
 
 ## Git & Commit Rules
 
@@ -83,6 +86,12 @@ entry/src/main/
   cpp/ohos/           platform layer: host thread, gui, render backend, audio, input
   cpp/third_party/    vendored dosbox-staging (fork branch ohos), SDL3, asio, iir1, speexdsp (+ speexdsp-shim),
                       libslirp, prebuilt libpng
+
+acl_platform/         module root: hvigorfile.ts, build-profile.json5, oh-package.json5;
+  src/main/module.json5   tablet/2in1-only feature HAP declaring only
+                      ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY
+                      (no ability, code, engine or components).
+                      Root build-profile lists entry first, then acl_platform.
 ```
 
 - One entry page, one render path: extend `Index.ets` and `EmulatorScreen.ets`, never add a second.
@@ -246,9 +255,14 @@ entry/src/main/
   Do not re-introduce a runtime `config -set` path: the app never invokes the engine's CONFIG.COM (it exists on `Z:`,
   but settings reach the engine only through the regenerated config plus `reset`, and CONFIG.COM would rewrite a file
   the app then overwrites).
-- Guest protected-mode code makes `core=auto` switch to dynrec, and HarmonyOS XPM rejects anonymous RWX mappings: the
-  patched `dyn_cache.h` probes `mprotect(PROT_EXEC)` and logs the rejection (`DYNCACHE: mprotect(PROT_EXEC) rejected by
-  the platform`), while `cpu.cpp` logs `CPU: Dynrec cache unavailable` and stays on the normal core instead of aborting.
+- Guest protected-mode code makes `core=auto` switch to dynrec. The ACL permission
+  `ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY` is declared only in the tablet/2in1-only feature HAP
+  `acl_platform/src/main/module.json5`; a submodule declaration is intended to apply app-wide once that HAP is
+  installed and the permission is granted, so the phone (`entry` only, no ACL) has no ACL while tablets/2in1 can
+  request the RWX cache when the platform permits it. Never add the ACL to
+  `entry/src/main/module.json5`. Where executable memory is denied (platform policy or secure shield mode), the patched
+  `dyn_cache.h` probes `mprotect(PROT_EXEC)` and logs the rejection (`DYNCACHE: mprotect(PROT_EXEC) rejected by the
+  platform`), while `cpu.cpp` logs `CPU: Dynrec cache unavailable` and stays on the normal core instead of aborting.
   Preserve that fallback.
 - Privacy consent is the AGC standardized dialog (`module.json5` metadata `appgallery_privacy_*`) popped by the system:
   never render a self-drawn one, AppGallery rejects hosted apps that do. `Index.initPrivacy` gates boot on the

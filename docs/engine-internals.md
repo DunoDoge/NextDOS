@@ -62,12 +62,19 @@ also rejected, the engine logs
 
 The only sanctioned route back to a real RWX mapping is the restricted
 `ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY` permission, available on
-PC/2in1 and Tablet. It is deliberately **not** declared in
-`entry/src/main/module.json5` (whose requests are `ohos.permission.INTERNET`
-and `ohos.permission.FILE_ACCESS_PERSIST` for the persisted folder-picker
-grants), so today dynrec always runs on the `mprotect` probe path. Do not add
-that permission as a debugging shortcut: it is a system-restricted ACL, it
-changes the AppGallery review surface, and the fallback already covers it.
+PC/2in1 and Tablet. It is declared only in the tablet/2in1-only feature HAP
+`acl_platform/src/main/module.json5`, never in `entry/src/main/module.json5`
+(whose requests stay `ohos.permission.INTERNET` and
+`ohos.permission.FILE_ACCESS_PERSIST` for the persisted folder-picker grants).
+A permission declared in a submodule is intended to apply app-wide once that
+feature HAP is installed and the permission is granted (check `bm dump` on the
+target device): phones install only `entry` and carry no ACL, while tablets and
+2in1 devices install `acl_platform` too, so the process can request the RWX
+cache there when the platform permits it. If the platform still denies
+executable memory (for example in secure shield mode), the existing fallback
+runs. Do not move the ACL declaration into `entry` — that would put the
+permission on the phone HAP — and do not add it as a debugging shortcut; it is
+a system-restricted ACL and changes the AppGallery review surface.
 
 When the permission *is* granted and true RWX is in use, the ARM64 emitter
 (`src/cpu/core_dynrec/risc_armv8le.h`) must gate its scaled-offset
